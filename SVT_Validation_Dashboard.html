@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>SVT Validation Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+:root{
+  --bg:#0b1220;
+  --card:#111a2e;
+  --text:#e6edf7;
+  --sub:#7c8aa5;
+  --accent:#3b82f6;
+}
+body.light{
+  --bg:#f4f7fb;
+  --card:#ffffff;
+  --text:#0f172a;
+  --sub:#64748b;
+}
+body{
+  margin:0;
+  font-family:Inter, sans-serif;
+  background:var(--bg);
+  color:var(--text);
+}
+.container{
+  max-width:1200px;
+  margin:auto;
+  padding:30px;
+}
+.header{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+}
+button{
+  background:var(--accent);
+  color:white;
+  border:none;
+  padding:8px 14px;
+  border-radius:6px;
+  cursor:pointer;
+}
+.card{
+  background:var(--card);
+  padding:20px;
+  border-radius:12px;
+  margin-top:20px;
+}
+.grid{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:20px;
+}
+.kpi{
+  display:flex;
+  justify-content:space-between;
+  margin-bottom:6px;
+}
+.fail-split span{
+  margin-right:15px;
+}
+.trend-up{color:#22c55e;}
+.trend-down{color:#ef4444;}
+table{
+  width:100%;
+  border-collapse:collapse;
+  margin-top:10px;
+}
+th,td{
+  padding:8px;
+  text-align:left;
+  border-bottom:1px solid #334155;
+}
+.critical{color:#ef4444;}
+.major{color:#f97316;}
+.minor{color:#eab308;}
+.coverage{
+  font-weight:bold;
+  margin-top:8px;
+}
+@media print{
+  button{display:none;}
+  body{background:white;}
+}
+</style>
+</head>
+<body>
+<div class="container">
+
+<div class="header">
+  <h2>SVT Validation Dashboard – Weekly</h2>
+  <div>
+    <button onclick="toggleTheme()">Toggle Theme</button>
+    <button onclick="window.print()">Export PDF</button>
+  </div>
+</div>
+
+<div class="grid">
+
+<div class="card">
+  <h3>FRG 8C</h3>
+  <div id="frgKPIs"></div>
+  <canvas id="frgChart"></canvas>
+  <div id="frgCoverage" class="coverage"></div>
+  <div class="fail-split" id="frgFailSplit"></div>
+  <div id="frgTrend"></div>
+</div>
+
+<div class="card">
+  <h3>KRK2E AZ</h3>
+  <div id="krkKPIs"></div>
+  <canvas id="krkChart"></canvas>
+  <div id="krkCoverage" class="coverage"></div>
+  <div class="fail-split" id="krkFailSplit"></div>
+  <div id="krkTrend"></div>
+</div>
+
+</div>
+
+<div class="card">
+  <h3>Open Critical Bugs</h3>
+  <table id="bugTable">
+    <thead>
+      <tr>
+        <th>Bug ID</th>
+        <th>Description</th>
+        <th>Owner</th>
+        <th>ETA</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+</div>
+
+<script>
+
+// ====== DATA SOURCE ======
+// You can update this manually OR load from Excel CSV
+
+const data = {
+  frg:{
+    total:39,
+    passed:29,
+    failed:1,
+    inProgress:1,
+    pending:8,
+    critical:1,
+    major:0,
+    minor:0,
+    lastWeekPass:26
+  },
+  krk:{
+    total:20,
+    passed:5,
+    failed:0,
+    inProgress:2,
+    pending:13,
+    critical:0,
+    major:0,
+    minor:0,
+    lastWeekPass:4
+  },
+  bugs:[
+    {id:"BUG-45821",desc:"PCIe Link Drop",owner:"Amir",eta:"Mar 5"},
+    {id:"BUG-45877",desc:"Suspend Resume Fail",owner:"Raj",eta:"Mar 6"}
+  ]
+};
+
+// ====== RENDER FUNCTION ======
+
+function renderDevice(deviceId, d){
+
+  const coverage = Math.round(((d.passed+d.failed+d.inProgress)/d.total)*100);
+
+  document.getElementById(deviceId+"KPIs").innerHTML = `
+    <div class="kpi"><span>Passed</span><span>${d.passed}</span></div>
+    <div class="kpi"><span>Failed</span><span>${d.failed}</span></div>
+    <div class="kpi"><span>In Progress</span><span>${d.inProgress}</span></div>
+    <div class="kpi"><span>Pending</span><span>${d.pending}</span></div>
+  `;
+
+  document.getElementById(deviceId+"Coverage").innerHTML =
+    `Test Coverage: ${coverage}%`;
+
+  document.getElementById(deviceId+"FailSplit").innerHTML = `
+    <span class="critical">Critical: ${d.critical}</span>
+    <span class="major">Major: ${d.major}</span>
+    <span class="minor">Minor: ${d.minor}</span>
+  `;
+
+  const delta = d.passed - d.lastWeekPass;
+  const trendClass = delta>=0 ? "trend-up":"trend-down";
+  const arrow = delta>=0 ? "▲":"▼";
+
+  document.getElementById(deviceId+"Trend").innerHTML =
+    `<div class="${trendClass}">${arrow} ${Math.abs(delta)} vs Last Week</div>`;
+
+  new Chart(document.getElementById(deviceId+"Chart"),{
+    type:"doughnut",
+    data:{
+      labels:["Passed","Failed","In Progress","Pending"],
+      datasets:[{
+        data:[d.passed,d.failed,d.inProgress,d.pending],
+        backgroundColor:["#22c55e","#ef4444","#fbbf24","#475569"]
+      }]
+    }
+  });
+}
+
+// ====== BUG TABLE ======
+
+function renderBugs(){
+  const tbody = document.querySelector("#bugTable tbody");
+  data.bugs.forEach(b=>{
+    tbody.innerHTML += `
+      <tr>
+        <td>${b.id}</td>
+        <td>${b.desc}</td>
+        <td>${b.owner}</td>
+        <td>${b.eta}</td>
+      </tr>
+    `;
+  });
+}
+
+// ====== THEME TOGGLE ======
+
+function toggleTheme(){
+  document.body.classList.toggle("light");
+}
+
+// ====== INITIAL LOAD ======
+
+renderDevice("frg",data.frg);
+renderDevice("krk",data.krk);
+renderBugs();
+
+
+// ====== OPTIONAL: LOAD FROM EXCEL CSV ======
+// Save Excel as CSV and host in same folder, then uncomment:
+
+/*
+fetch("weekly_data.csv")
+.then(res=>res.text())
+.then(text=>{
+  console.log("CSV Loaded");
+});
+*/
+
+</script>
+
+</body>
+</html>
